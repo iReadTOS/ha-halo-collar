@@ -1,0 +1,72 @@
+name: Watch Halo Collar upstream
+
+on:
+  schedule:
+    - cron: "23 14 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  upstream-watch:
+    name: Check upstream against main and SSO development
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Compare and maintain upstream update issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          title="Upstream Halo Collar updates available"
+          issue="$(gh issue list --repo "$GH_REPO" --state open --limit 100 \
+            --json number,title \
+            --jq '[.[] | select(.title == "Upstream Halo Collar updates available") | .number][0] // empty')"
+
+          upstream_sha="$(gh api 'repos/itsreverence/ha-halo-collar/commits/main' --jq .sha)"
+          mirror_sha="$(gh api "repos/${GH_REPO}/commits/main" --jq .sha)"
+          owner="${GH_REPO%%/*}"
+          # Cross-repository compare: upstream main vs our SSO development branch.
+          compare="$(gh api "repos/itsreverence/ha-halo-collar/compare/main...${owner}:sso/develop")"
+          behind="$(jq -r .behind_by <<< "$compare")"
+          status="$(jq -r .status <<< "$compare")"
+          url="https://github.com/itsreverence/ha-halo-collar/compare/main...${owner}:sso/develop"
+
+          if [[ "$mirror_sha" == "$upstream_sha" && "$behind" == "0" ]]; then
+            echo "Both main and sso/develop contain the latest upstream commits." >> "$GITHUB_STEP_SUMMARY"
+            if [[ -n "$issue" ]]; then
+              gh issue close "$issue" --repo "$GH_REPO" \
+                --comment 'Both main and sso/develop include the latest upstream commits.'
+            fi
+            exit 0
+          fi
+
+          body="$(printf '%s\n\n%s\n%s\n%s\n%s\n\n%s\n\n%s\n' \
+            'Upstream has commits to review for one or both of our tracked branches.' \
+            "- Upstream main: \`$upstream_sha\`" \
+            "- Fork main: \`$mirror_sha\`" \
+            "- Commits missing from sso/develop: **$behind**" \
+            "- SSO branch comparison: **$status**" \
+            "[Review upstream versus our SSO branch]($url)" \
+            'Manually review changes, then sync the tracking main branch and separately integrate/test SSO changes. This workflow never merges or updates code.')"
+
+          echo "Upstream review needed: SSO behind=$behind; mirror current=$([[ "$mirror_sha" == "$upstream_sha" ]] && echo yes || echo no)." >> "$GITHUB_STEP_SUMMARY"
+          echo "$url" >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ -z "$issue" ]]; then
+            gh issue create --repo "$GH_REPO" --title "$title" \
+              --assignee "$owner" --body "$body"
+          else
+            current_body="$(gh issue view "$issue" --repo "$GH_REPO" --json body --jq .body)"
+            if [[ "$current_body" != "$body" ]]; then
+              gh issue edit "$issue" --repo "$GH_REPO" --body "$body"
+              gh issue comment "$issue" --repo "$GH_REPO" \
+                --body "Upstream status changed: $behind commit(s) missing from sso/develop. $url"
+            fi
+          fi
