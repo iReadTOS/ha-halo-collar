@@ -87,6 +87,7 @@ class SsoReleaseTests(unittest.TestCase):
         def fake_git(_root, verb, *args):
             class Result:
                 stdout = ""
+
             response = Result()
             if verb == "branch":
                 response.stdout = "release/sso-v0.8.1b2\n"
@@ -101,9 +102,7 @@ class SsoReleaseTests(unittest.TestCase):
                 prepare_release(self.repo, "0.8.1b2")
 
         self.assertEqual(
-            check_versions(
-                self.repo, ref_type="branch", ref_name="release/sso-v0.8.1b2"
-            ),
+            check_versions(self.repo, ref_type="branch", ref_name="release/sso-v0.8.1b2"),
             "0.8.1b2",
         )
         metadata = json.loads(

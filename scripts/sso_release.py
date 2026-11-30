@@ -75,9 +75,7 @@ def check_versions(root: Path, *, ref_type: str = "", ref_name: str = "") -> str
 
 
 def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", *args], cwd=root, capture_output=True, text=True, check=True
-    )
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True)
 
 
 def _replace_project_version(path: Path, new_version: str) -> None:
