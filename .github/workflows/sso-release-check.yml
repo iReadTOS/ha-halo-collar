@@ -1,0 +1,35 @@
+name: SSO release checks
+
+on:
+  push:
+    branches:
+      - sso/develop
+      - "release/sso-*"
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - sso/develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version-and-artifacts:
+    name: Version, lockfile and release package integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+      - name: Verify project, manifest, lock and git ref versions
+        run: python scripts/sso_release.py check
+      - name: Check lockfile remains consistent with project metadata
+        run: uv lock --check
+      - name: Build both package formats
+        run: uv build --out-dir dist
+      - name: Verify packaged runtime files and metadata
+        run: python scripts/verify_release_artifacts.py dist
